@@ -12,6 +12,7 @@ import InspectOverlay from "./InspectOverlay.jsx";
 import AtomLogo from "./AtomLogo.jsx";
 import Projects from "./Projects.jsx";
 import Preview from "./Preview.jsx";
+import Copilot from "./Copilot.jsx";
 import FloatingView from "./FloatingView.jsx";
 import ProjectSidebar from "./ProjectSidebar.jsx";
 import SplitView, { LayoutPicker, SURFACES, DEFAULT_LAYOUT } from "./SplitView.jsx";
@@ -943,6 +944,7 @@ export default function App() {
 
       <Toaster theme={theme} />
       <InspectOverlay active={inspect} onClose={() => setInspect(false)} />
+      <Copilot c={c} target={target} />
 
       <style>{`
         @keyframes bob {0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
