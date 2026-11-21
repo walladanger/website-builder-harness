@@ -250,6 +250,105 @@ const chunk = (id, created, model, content) => ({
   choices: [{ index: 0, delta: { content }, finish_reason: null }],
 });
 
+/* ------------------------------ AG-UI ----------------------------------
+   AG-UI (Agent-User Interaction Protocol) event stream. A client POSTs a
+   RunAgentInput and reads back SSE of typed events — RunStarted, text
+   deltas, tool calls, RunFinished. Lets any AG-UI frontend (CopilotKit,
+   etc.) drive this harness with the same routing, plugins and privacy gate
+   the OpenAI surface gets. */
+
+function aguiEvent(res, evt) {
+  res.write(`data: ${JSON.stringify(evt)}\n\n`);
+}
+
+function aguiError(res, threadId, runId, message) {
+  aguiEvent(res, { type: "RUN_ERROR", threadId, runId, message: String(message) });
+  res.end();
+}
+
+async function handleAgUi(req, res, body) {
+  const settings = deps.getSettings();
+  const models = await deps.getModels();
+  const threadId = body.threadId || crypto.randomUUID();
+  const runId = body.runId || crypto.randomUUID();
+
+  const messages = (body.messages || [])
+    .map((m) => ({
+      role: m.role === "assistant" ? "assistant" : m.role === "system" ? "system" : "user",
+      content: contentToText(m.content),
+      attachments: [],
+    }))
+    .filter((m) => m.content || m.role === "user");
+
+  if (!messages.length) return aguiError(res, threadId, runId, "messages must contain at least one entry");
+
+  const requested = parseModel(body.forwardedProps?.model || body.model, models);
+  const tools = deps.mcp.listTools();
+
+  const decision = await deps.router.route({
+    messages, settings, models,
+    requested: requested || models.find((m) => m.available),
+    toolsActive: tools.length > 0,
+    runOnce: deps.runTurn,
+  });
+  const target = decision.target;
+  if (!target) return aguiError(res, threadId, runId, "no model available — configure one in the app");
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Routed-Model": `${target.provider}:${target.id}`,
+    "X-Routing-Reason": encodeURIComponent(decision.reason || ""),
+  });
+
+  aguiEvent(res, { type: "RUN_STARTED", threadId, runId });
+  const messageId = crypto.randomUUID();
+  let textStarted = false;
+  let toolCount = 0;
+  const toolStack = [];
+
+  try {
+    const out = await deps.runTurn({
+      settings, target, messages, tools, requestId: runId,
+      callTool: (n, a) => deps.mcp.callTool(n, a),
+      onDelta: (piece) => {
+        if (!textStarted) {
+          textStarted = true;
+          aguiEvent(res, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+        }
+        aguiEvent(res, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: piece });
+      },
+      onToolEvent: (info) => {
+        if (info.phase === "start") {
+          const toolCallId = `${runId}-tool-${toolCount++}`;
+          toolStack.push(toolCallId);
+          aguiEvent(res, { type: "TOOL_CALL_START", toolCallId, toolCallName: info.name });
+          aguiEvent(res, { type: "TOOL_CALL_ARGS", toolCallId, delta: JSON.stringify(info.args || {}) });
+        } else {
+          const toolCallId = toolStack.pop();
+          if (toolCallId) aguiEvent(res, { type: "TOOL_CALL_END", toolCallId, result: String(info.output || "").slice(0, 4000) });
+        }
+      },
+    });
+
+    if (!textStarted) {
+      aguiEvent(res, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+      aguiEvent(res, { type: "TEXT_MESSAGE_CONTENT", messageId, delta: out.text || "" });
+    }
+    aguiEvent(res, { type: "TEXT_MESSAGE_END", messageId });
+    aguiEvent(res, { type: "RUN_FINISHED", threadId, runId });
+    res.end();
+    deps.record({ provider: target.provider, model: target.id, ok: true, ms: out.ms, ...out.usage, toolCalls: out.toolCalls, source: "agui" });
+  } catch (e) {
+    log.error("gateway.aguiFailed", { runId, error: e.message });
+    if (textStarted) aguiEvent(res, { type: "TEXT_MESSAGE_END", messageId });
+    aguiEvent(res, { type: "RUN_ERROR", threadId, runId, message: e.message });
+    res.end();
+    deps.record({ provider: target.provider, model: target.id, ok: false, error: e.message, source: "agui" });
+  }
+}
+
 /* ------------------------------ server ---------------------------------- */
 
 async function handle(req, res) {
@@ -357,6 +456,11 @@ async function handle(req, res) {
 
     if (url.pathname === "/v1/plugins" && req.method === "GET") {
       return json(res, 200, { object: "list", data: deps.mcp.listTools().map((t) => ({ name: t.originalName, plugin: t.pluginId, description: t.description })) });
+    }
+
+    if (url.pathname === "/ag-ui" && req.method === "POST") {
+      const body = await readBody(req);
+      return await handleAgUi(req, res, body);
     }
 
     return oaiError(res, 404, `Unknown route ${req.method} ${url.pathname}`);
