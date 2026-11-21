@@ -1918,7 +1918,8 @@ function Slider({ c, label, value, min, max, step, onChange, hint }) {
 
 function Benchmark({ c }) {
   const [benchmarks, setBenchmarks] = useState([]);
-  const [available, setAvailable] = useState([]);
+  // availability() returns an object keyed by benchmark id ({ id: {ok} }), not an array.
+  const [available, setAvailable] = useState({});
   const [history, setHistory] = useState([]);
   const [baseline, setBaseline] = useState(null);
   const [running, setRunning] = useState(false);
@@ -1931,12 +1932,10 @@ function Benchmark({ c }) {
 
   useEffect(() => {
     api.bench.list().then((r) => setBenchmarks(r || []));
-    api.bench.availability().then((r) => setAvailable(r || []));
+    api.bench.availability().then((r) => setAvailable(r || {}));
     api.bench.history(20).then((r) => setHistory(r || []));
     api.bench.baseline().then((r) => setBaseline(r || null));
   }, []);
-
-  const availSet = new Set(available);
 
   const runSelected = async () => {
     const ids = [...selected];
@@ -2030,7 +2029,7 @@ function Benchmark({ c }) {
                   <tr><td colSpan={5} style={{ padding: 20, color: c.faint, textAlign: "center" }}>No benchmarks defined.</td></tr>
                 )}
                 {benchmarks.map((b) => {
-                  const ok = availSet.has(b.id);
+                  const ok = Boolean(available[b.id]?.ok);
                   const isSel = selected.has(b.id);
                   return (
                     <tr key={b.id} style={{ borderBottom: `1px solid ${c.borderSoft}`, cursor: "pointer" }}
