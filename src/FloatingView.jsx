@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X, ChevronDown, PictureInPicture2, Check, Plus, Minimize2, Square, Layers } from "lucide-react";
+import { X, ChevronDown, PictureInPicture2, Check, Plus } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
@@ -9,6 +9,14 @@ const api = window.api;
 const MIN = { w: 260, h: 140 };
 
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+
+/* Panel geometry is stored as fractions of the canvas (0..1) rather than
+   pixels, so every panel scales up together when the window grows. */
+const FRACTIONAL_DEFAULTS = [
+  { id: "chat", surface: "chat", x: 0.015, y: 0.02, w: 0.50, h: 0.86, z: 1 },
+  { id: "preview", surface: "preview", x: 0.53, y: 0.02, w: 0.45, h: 0.47, z: 2 },
+  { id: "logs", surface: "logs", x: 0.53, y: 0.52, w: 0.45, h: 0.44, z: 3 },
+];
 
 /** A free-form desktop of overlapping, draggable, diagonal-resizable glass panels. */
 export default function FloatingView({ c, renderChat, renderPreview, renderProjects, onPopOut }) {
@@ -28,27 +36,16 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
     return () => ro.disconnect();
   }, []);
 
-  const defaults = useCallback((w, h) => {
-    const W = Math.max(1100, w), H = Math.max(680, h);
-    return [
-      { id: "chat", surface: "chat", x: 14, y: 14, w: Math.round(W * 0.50), h: Math.round(H * 0.86), z: 1 },
-      { id: "preview", surface: "preview", x: Math.round(W * 0.52), y: 14, w: Math.round(W * 0.46), h: Math.round(H * 0.48), z: 2 },
-      { id: "logs", surface: "logs", x: Math.round(W * 0.52), y: Math.round(H * 0.52), w: Math.round(W * 0.46), h: Math.round(H * 0.42), z: 3 },
-    ];
-  }, []);
-
   useEffect(() => {
     (async () => {
       const s = await api.settings.get();
       const saved = s.paneFloating;
-      setWindows(saved?.length ? saved : defaults(size.w || 1200, size.h || 760));
+      // Saved data from before the switch to proportional sizing is pixel-
+      // based (w > 1); ignore it rather than rendering panels off-canvas.
+      setWindows(saved?.length && saved.every((w) => w.w <= 1.5) ? saved : FRACTIONAL_DEFAULTS.map((w) => ({ ...w })));
       setLoaded(true);
     })();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (loaded && !windows.length && size.w) setWindows(defaults(size.w, size.h));
-  }, [size, loaded, windows.length, defaults]);
+  }, []);
 
   const persist = useCallback((next) => {
     setWindows(next);
@@ -59,26 +56,35 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
     setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, z: ++zTop.current } : w)));
   };
 
+  const windowsRef = useRef(windows);
+  useEffect(() => { windowsRef.current = windows; }, [windows]);
+
   const startDrag = (e, id, mode, edge) => {
     e.preventDefault();
     e.stopPropagation();
-    const w = windows.find((x) => x.id === id);
-    if (!w) return;
+    const w = windowsRef.current.find((x) => x.id === id);
+    if (!w || !size.w || !size.h) return;
     bringToFront(id);
-    drag.current = { id, mode, edge, sx: e.clientX, sy: e.clientY, rect: { ...w } };
+    const cw = size.w, ch = size.h;
+    drag.current = {
+      id, mode, edge, sx: e.clientX, sy: e.clientY,
+      rect: { x: w.x * cw, y: w.y * ch, w: w.w * cw, h: w.h * ch },
+    };
     const move = (ev) => {
       const d = drag.current;
       if (!d) return;
       const dx = ev.clientX - d.sx, dy = ev.clientY - d.sy;
       setWindows((ws) => ws.map((win) => {
         if (win.id !== d.id) return win;
-        if (d.mode === "move") return { ...win, x: win.x + dx, y: win.y + dy };
+        if (d.mode === "move") {
+          return { ...win, x: (d.rect.x + dx) / cw, y: (d.rect.y + dy) / ch };
+        }
         let { x: rx, y: ry, w: rw, h: rh } = d.rect;
         if (d.edge.includes("e")) rw = Math.max(MIN.w, d.rect.w + dx);
         if (d.edge.includes("s")) rh = Math.max(MIN.h, d.rect.h + dy);
         if (d.edge.includes("w")) { rw = Math.max(MIN.w, d.rect.w - dx); rx = d.rect.x + (d.rect.w - rw); }
         if (d.edge.includes("n")) { rh = Math.max(MIN.h, d.rect.h - dy); ry = d.rect.y + (d.rect.h - rh); }
-        return { ...win, x: rx, y: ry, w: rw, h: rh };
+        return { ...win, x: rx / cw, y: ry / ch, w: rw / cw, h: rh / ch };
       }));
     };
     const up = () => {
@@ -91,17 +97,13 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
     window.addEventListener("pointerup", up);
   };
 
-  // Keep a live ref for the persist-on-release closure.
-  const windowsRef = useRef(windows);
-  useEffect(() => { windowsRef.current = windows; }, [windows]);
-
   const close = (id) => persist(windows.filter((w) => w.id !== id));
   const setSurface = (id, surface) => persist(windows.map((w) => (w.id === id ? { ...w, surface } : w)));
   const add = () => {
     const used = new Set(windows.map((w) => w.surface));
     const pick = ["models", "usage", "health", "perf", "bench", "projects"].find((s) => !used.has(s)) || "logs";
     const n = windows.length;
-    persist([...windows, { id: `w${Date.now()}`, surface: pick, x: 60 + n * 28, y: 60 + n * 28, w: 420, h: 300, z: ++zTop.current }]);
+    persist([...windows, { id: `w${Date.now()}`, surface: pick, x: 0.12 + n * 0.03, y: 0.12 + n * 0.03, w: 0.35, h: 0.38, z: ++zTop.current }]);
   };
 
   const glass = {
@@ -112,7 +114,7 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
     boxShadow: "0 14px 40px -14px rgb(0 0 0 / .55)",
   };
 
-  const renderSurface = (surface, win) => {
+  const renderSurface = (surface) => {
     if (surface === "chat") return renderChat?.();
     if (surface === "preview") return renderPreview?.();
     if (surface === "projects") return renderProjects?.();
@@ -123,15 +125,15 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
 
   return (
     <div ref={ref} style={{ position: "relative", height: "100%", minHeight: 0, overflow: "hidden", background: `radial-gradient(1200px 700px at 15% -10%, color-mix(in srgb, ${c.primary} 9%, transparent), transparent 55%), ${c.paper}` }}>
-      {loaded && (
+      {loaded && size.w > 0 && (
         <div style={{ position: "absolute", inset: 0 }}>
           {windows.map((w) => {
             const label = SURFACES[w.surface]?.label || w.surface;
+            const px = { left: w.x * size.w, top: w.y * size.h, width: w.w * size.w, height: w.h * size.h };
             return (
               <div key={w.id}
                 onPointerDown={() => bringToFront(w.id)}
-                style={{ ...glass, position: "absolute", left: w.x, top: w.y, width: w.w, height: w.h, zIndex: w.z, borderRadius: 12, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                {/* title bar (drag) */}
+                style={{ ...glass, position: "absolute", ...px, zIndex: w.z, borderRadius: 12, display: "flex", flexDirection: "column", overflow: "hidden" }}>
                 <div onPointerDown={(e) => startDrag(e, w.id, "move")}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 6px 5px 10px", borderBottom: `1px solid ${c.borderSoft}`, background: `linear-gradient(180deg, color-mix(in srgb, ${c.sidebar} 70%, transparent), transparent)`, cursor: "move", flexShrink: 0, touchAction: "none", userSelect: "none" }}>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: c.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
@@ -163,11 +165,9 @@ export default function FloatingView({ c, renderChat, renderPreview, renderProje
                     <X className="size-3.5" />
                   </button>
                 </div>
-                {/* body */}
                 <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                  {renderSurface(w.surface, w)}
+                  {renderSurface(w.surface)}
                 </div>
-                {/* resize handles */}
                 {EDGES.map((edge) => (
                   <div key={edge}
                     onPointerDown={(e) => startDrag(e, w.id, "resize", edge)}
