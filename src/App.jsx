@@ -675,10 +675,44 @@ export default function App() {
 
               <TokenRing c={c} used={tokenUsed} budget={contextBudget} />
 
-              <span title={target ? target.name : ""}
-                style={{ fontSize: 11, color: c.faint, marginRight: 4, maxWidth: 130, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {target ? target.name : "no model"}
-              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button title="Change model" className="flex max-w-[180px] cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                    <Icon size={12} className="shrink-0" />
+                    <span className="truncate">{target ? target.name : "No model"}</span>
+                    <ChevronDown size={11} className="shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-80 overflow-auto">
+                  <DropdownMenuLabel>Cloud</DropdownMenuLabel>
+                  {models.filter((m) => m.available && (m.group || "").startsWith("Cloud")).map((m) => (
+                    <DropdownMenuItem key={`${m.provider}:${m.id}`} onClick={() => chooseModel(m)}>
+                      <Cloud /> {m.name}
+                      {target?.id === m.id && target?.provider === m.provider && <Check className="ml-auto size-3.5 text-primary" />}
+                    </DropdownMenuItem>
+                  ))}
+                  {models.filter((m) => m.available && (m.group || "").startsWith("Cloud")).length === 0 && (
+                    <DropdownMenuItem disabled>No cloud models configured</DropdownMenuItem>
+                  )}
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Local</DropdownMenuLabel>
+                  {models.filter((m) => m.available && !(m.group || "").startsWith("Cloud")).map((m) => (
+                    <DropdownMenuItem key={`${m.provider}:${m.id}`} onClick={() => chooseModel(m)}>
+                      <HardDrive /> {m.name}
+                      {target?.id === m.id && target?.provider === m.provider && <Check className="ml-auto size-3.5 text-primary" />}
+                    </DropdownMenuItem>
+                  ))}
+                  {models.filter((m) => m.available && !(m.group || "").startsWith("Cloud")).length === 0 && (
+                    <DropdownMenuItem disabled>No local models installed</DropdownMenuItem>
+                  )}
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setNeedsSetup(true)}>
+                    <Plus /> Set up a model…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               {busy ? (
                 <button onClick={() => api.chat.stop(reqId)} aria-label="Stop"
