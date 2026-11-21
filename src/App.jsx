@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
-  PanelLeftClose, PanelLeftOpen, Plus, Send, Trash2, MessageSquare, Settings, Paperclip, X, Moon, Sun, Check, Cpu, Cloud, HardDrive, Puzzle, FileText, RefreshCw, Square, Wrench, AlertCircle, Search, FileDown, LayoutGrid, ChevronDown, FolderGit2, Sparkles, ListChecks, Bug, FileSearch, GitCompare, PictureInPicture2, LoaderCircle, Pencil,
+  PanelLeftClose, PanelLeftOpen, Plus, Send, ArrowUp, Trash2, MessageSquare, Settings, Paperclip, X, Moon, Sun, Check, Cpu, Cloud, HardDrive, Puzzle, FileText, RefreshCw, Square, Wrench, AlertCircle, Search, FileDown, LayoutGrid, ChevronDown, FolderGit2, Sparkles, ListChecks, Bug, FileSearch, GitCompare, PictureInPicture2, LoaderCircle, Pencil,
 } from "lucide-react";
 import { LIGHT, DARK } from "./theme.js";
 import SettingsPanel from "./Settings.jsx";
@@ -485,15 +485,19 @@ export default function App() {
       <div data-region="Message list" ref={scrollRef} style={{ flex: 1, overflowY: "auto" }}>
         <div style={{ maxWidth: "var(--chat-width)", margin: "0 auto", padding: "26px 28px 8px", fontFamily: "var(--chat-font)" }}>
           {empty ? (
-            <div style={{ marginTop: "14vh", textAlign: "center" }}>
-              <div style={{ marginBottom: 18, display: "inline-flex" }}><AtomLogo size={56} animated={settings.animatedLogo !== false} /></div>
-              <div style={{ fontSize: 25, fontWeight: 600 }}>How can I help today?</div>
-              <div style={{ color: c.muted, marginTop: 8, fontSize: 14.5 }}>
-                {target ? `Running on ${target.name}` : "No model available yet"}
+            <div style={{ marginTop: "10vh", textAlign: "center" }}>
+              <div style={{ margin: "0 auto 16px", width: 52, height: 52, borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(180deg, ${c.card}, ${c.paper})`, border: `1px solid ${c.border}` }}>
+                <Sparkles size={26} color={c.accent} />
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 600 }}>
+                {active?.projectPath ? `Ask about ${active.projectName || "your site"}` : "How can I help today?"}
+              </div>
+              <div style={{ color: c.muted, marginTop: 6, fontSize: 14 }}>
+                {target ? `Using ${target.name}` : "No model available yet"}
               </div>
               {active?.projectPath && (
                 <div style={{ color: c.faint, marginTop: 6, fontSize: 13 }}>
-                  Working on <b style={{ color: c.ink }}>{active.projectName || active.projectPath.split(/[\\/]/).pop()}</b> — the model can read and edit its files.
+                  The model can read and edit this site's files.
                 </div>
               )}
               {!target && (
@@ -502,6 +506,14 @@ export default function App() {
                   Set up a local model
                 </button>
               )}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", maxWidth: 620, margin: "24px auto 0" }}>
+                {(active?.projectPath ? SITE_SUGGESTIONS : SUGGESTIONS).map((s) => (
+                  <button key={s} onClick={() => { setInput(s); taRef.current?.focus(); }} className="halo-press"
+                    style={{ padding: "9px 15px", borderRadius: 999, border: `1px solid ${c.border}`, background: `linear-gradient(180deg, ${c.card}, ${c.paper})`, color: c.ink, fontSize: 13, cursor: "pointer" }}>
+                    {s}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : active.messages.map((m, i) => m.role === "user" ? (
             <div key={i} style={{ display: "flex", justifyContent: "flex-end", margin: "var(--message-gap) 0", gap: 6 }}
@@ -571,7 +583,9 @@ export default function App() {
             </div>
           ) : (
             <div key={i} style={{ display: "flex", gap: 12, margin: "var(--message-gap) 0" }}>
-              <div style={{ width: 28, height: 28, flexShrink: 0, marginTop: 2 }}><AtomLogo size={28} animated={settings.animatedLogo !== false} /></div>
+              <div style={{ width: 28, height: 28, flexShrink: 0, marginTop: 2, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(180deg, ${c.card}, ${c.paper})`, border: `1px solid ${c.border}` }}>
+                <Sparkles size={15} color={c.accent} />
+              </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 {settings.showTimestamps && m.at && (
                   <div style={{ fontSize: 10.5, color: c.faint, marginBottom: 3 }}>
@@ -723,12 +737,12 @@ export default function App() {
               ) : (
                 <button onClick={send} disabled={(!input.trim() && !attachments.length) || !target}
                   aria-label="Send message"
-                  style={{ width: 36, height: 36, flexShrink: 0, borderRadius: 10, border: "none",
+                  style={{ width: 32, height: 32, flexShrink: 0, borderRadius: "50%", border: "none",
                     cursor: (input.trim() || attachments.length) && target ? "pointer" : "default",
                     background: (input.trim() || attachments.length) && target ? c.accent : c.border,
                     color: (input.trim() || attachments.length) && target ? "#fff" : c.faint,
                     display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Send size={16} strokeWidth={2.2} />
+                  <ArrowUp size={16} strokeWidth={2.4} />
                 </button>
               )}
             </div>
@@ -1086,6 +1100,21 @@ function RailButton({ c, icon: Icon, label, onClick, active }) {
     </button>
   );
 }
+
+/** Starting points that save retyping the same framing. */
+/** Copilot-style prompt starters shown on the empty chat. */
+const SUGGESTIONS = [
+  "Explain a concept clearly",
+  "Write a function for me",
+  "Review this and suggest improvements",
+  "Summarise a long text",
+];
+const SITE_SUGGESTIONS = [
+  "Add a hero section",
+  "Change the colour scheme",
+  "Make the page mobile-friendly",
+  "Improve the page load speed",
+];
 
 /** Starting points that save retyping the same framing. */
 const PROMPT_SNIPPETS = [
